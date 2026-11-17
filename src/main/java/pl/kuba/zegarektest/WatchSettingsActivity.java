@@ -283,6 +283,51 @@ public class WatchSettingsActivity extends Activity {
         Switch so = sw(ro, getSharedPreferences("ust", MODE_PRIVATE).getBoolean("tlenNoc", false), (c, on) -> spo2Night(on));
 
         // ---- noc ----
+        // ---- zapomniany telefon ----
+        section(p, "Zapomniany telefon 📵");
+        LinearLayout gF = group(p);
+        SharedPreferences pr = WorkMode.sp(this);
+        LinearLayout rfm = row(gF, "📵", "#EA580C", "Wibracja, gdy odejdziesz od telefonu", "");
+        TextView tvFm = (TextView) rfm.getTag();
+        LinearLayout rfh = row(gF, "🕖", "#0EA5A4", "Godziny pracy", "");
+        TextView tvFh = (TextView) rfh.getTag();
+        LinearLayout rfw = row(gF, "📶", "#2563EB", "Wi-Fi z pracy", "");
+        TextView tvFw = (TextView) rfw.getTag();
+        int sv0 = WorkMode.samsungFastWireless(this);
+        LinearLayout rfs = row(gF, "⚡", "#7C3AED", "Procedura Samsunga w pracy",
+                sv0 < 0 ? "Telefon nie udostępnia ustawienia szybkiego ładowania bezprzewodowego – użyj godzin albo Wi-Fi"
+                        : "W pracy = szybkie ładowanie bezprzewodowe wyłączone (teraz: " + (sv0 == 0 ? "wyłączone" : "włączone") + ")");
+        sw(rfs, pr.getBoolean("samsung", false), (c, on) -> { pr.edit().putBoolean("samsung", on).apply(); forgotRefresh(); });
+        tvForgot = new TextView(this);
+        tvForgot.setTextSize(13);
+        tvForgot.setTextColor(Color.parseColor("#334155"));
+        tvForgot.setPadding(dp(12), dp(6), dp(12), 0);
+        p.addView(tvForgot);
+        forgotViews = new TextView[]{tvFm, tvFh, tvFw};
+        rfm.setOnClickListener(v -> { pr.edit().putInt("tryb", (WorkMode.mode(this) + 1) % WorkMode.MODES.length).apply(); forgotRefresh(); });
+        rfh.setOnClickListener(v -> { pr.edit().putInt("godz", (pr.getInt("godz", 0) + 1) % WorkMode.HOURS.length).apply(); forgotRefresh(); });
+        rfw.setOnClickListener(v -> {
+            if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION}, 9);
+                info("Zezwól na lokalizację – Android podaje nazwę Wi-Fi tylko z tą zgodą. Potem dotknij jeszcze raz.");
+                return;
+            }
+            String w = WorkMode.currentWifi(this);
+            if (w.isEmpty()) {
+                if (!pr.getString("wifi", "").isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("Usunąć zapamiętane Wi-Fi?")
+                            .setMessage(pr.getString("wifi", ""))
+                            .setPositiveButton("Usuń", (d, x) -> { pr.edit().remove("wifi").apply(); forgotRefresh(); })
+                            .setNegativeButton("Zostaw", null).show();
+                } else info("Nie widzę nazwy Wi-Fi – połącz się z Wi-Fi w pracy i włącz lokalizację w telefonie.");
+                return;
+            }
+            pr.edit().putString("wifi", w).apply();
+            info("Zapamiętano Wi-Fi z pracy: " + w);
+            forgotRefresh();
+        });
+        forgotRefresh();
+
         section(p, "Noc");
         LinearLayout gN = group(p);
         SharedPreferences us = getSharedPreferences("ust", MODE_PRIVATE);
@@ -340,6 +385,23 @@ public class WatchSettingsActivity extends Activity {
     }
 
     private TextView tvQuietH;
+    private TextView tvForgot;
+    private TextView[] forgotViews;
+
+    private void forgotRefresh() {
+        SharedPreferences pr = WorkMode.sp(this);
+        int m = WorkMode.mode(this);
+        sub(forgotViews[0], WorkMode.MODES[m] + "  ·  dotknij, by zmienić");
+        sub(forgotViews[1], WorkMode.hoursLabel(this) + "  ·  dotknij, by zmienić");
+        String w = pr.getString("wifi", "");
+        sub(forgotViews[2], w.isEmpty() ? "Nie ustawione – będąc w pracy dotknij, by zapamiętać sieć" : w + "  ·  dotknij w innej sieci, by usunąć");
+        boolean at = WorkMode.atWork(this);
+        tvForgot.setText(m == 0 ? "Wyłączone – zegarek nie ostrzega o zostawionym telefonie."
+                : m == 1 ? "Zawsze: gdy oddalisz się od telefonu (ok. 10–20 m), zegarek zawibruje i pokaże rozłączenie."
+                : at ? "✅ Teraz jesteś w pracy (" + WorkMode.why(this) + ") – zegarek zawibruje, gdy odejdziesz od telefonu."
+                : "Teraz poza pracą – zegarek nie wibruje przy rozłączeniu. W pracy włączy się samo.");
+        if (Sdk.ready) Sdk.applyRemind(this, x -> { }, true);
+    }
 
     private void quietLabel() {
         SharedPreferences q = quiet(this);
@@ -457,8 +519,6 @@ public class WatchSettingsActivity extends Activity {
                 CustomSettingData::getAutoTemperatureDetect, CustomSettingData::setAutoTemperatureDetect);
         addAuto("📉", "#0284C7", "Ostrzeżenie o niskim tlenie", "Zegarek sam ostrzeże",
                 CustomSettingData::getLowSpo2hRemain, CustomSettingData::setLowSpo2hRemain);
-        addAuto("📳", "#EA580C", "Wibracja przy rozłączeniu", "Gdy telefon się oddali",
-                CustomSettingData::getDisconnectRemind, CustomSettingData::setDisconnectRemind);
         addAuto("💡", "#CA8A04", "Ekran zapala się przy wiadomości", "",
                 CustomSettingData::getMessageScreenLight, CustomSettingData::setMessageScreenLight);
         addAuto("🎵", "#DB2777", "Menu muzyki w zegarku", "",

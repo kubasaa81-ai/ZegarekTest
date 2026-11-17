@@ -456,4 +456,33 @@ public class Sdk {
         if (!us.getBoolean("ciszaZTel", true)) return;
         setVolume(phoneMuted(c) ? 0 : us.getInt("glosnosc", 16), out);
     }
+
+    /** Włącza/wyłącza w zegarku „wibracja przy rozłączeniu” wg trybu „zapomniany telefon”. */
+    public static void applyRemind(Context c, Out out, boolean force) {
+        if (!ready) return;
+        boolean want = WorkMode.wantRemind(c);
+        android.content.SharedPreferences s = WorkMode.sp(c);
+        int last = s.getInt("rozlStan", -1);
+        if (!force && last == (want ? 1 : 0)) return;
+        try {
+            m().readCustomSetting(wr, d -> {
+                try {
+                    com.veepoo.protocol.model.enums.EFunctionStatus st = d.getDisconnectRemind();
+                    if (st == null || st == com.veepoo.protocol.model.enums.EFunctionStatus.UNSUPPORT) {
+                        out.line("Zegarek nie ma wibracji przy rozłączeniu");
+                        return;
+                    }
+                    d.setDisconnectRemind(want ? com.veepoo.protocol.model.enums.EFunctionStatus.SUPPORT_OPEN
+                            : com.veepoo.protocol.model.enums.EFunctionStatus.SUPPORT_CLOSE);
+                    m().changeCustomSetting(wr, x -> {
+                        s.edit().putInt("rozlStan", want ? 1 : 0).apply();
+                        out.line(want ? "📵 Zapomniany telefon: WŁĄCZONE (" + (WorkMode.mode(c) == 1 ? "zawsze" : "w pracy: " + WorkMode.why(c)) + ")"
+                                : "📵 Zapomniany telefon: wyłączone (poza pracą)");
+                    }, new com.veepoo.protocol.model.settings.CustomSetting(d));
+                } catch (Throwable t) { out.line("Zapomniany telefon: " + t.getMessage()); }
+            });
+        } catch (Throwable t) {
+            out.line("Zapomniany telefon: " + t.getMessage());
+        }
+    }
 }

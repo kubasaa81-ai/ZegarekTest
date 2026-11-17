@@ -324,6 +324,7 @@ public class BleService extends Service {
         main.postDelayed(() -> Weather.maybeSend(this, this::log, false), 45000);
         main.postDelayed(() -> Sdk.enableMsgs(this::log, null), 14000);
         main.postDelayed(() -> Sdk.syncVolume(this, this::log), 18000);
+        main.postDelayed(() -> Sdk.applyRemind(this, this::log, true), 22000);
         // naprawa z wersji 5.0: stary przełącznik „noc” wyłączał ruch ręki na cały dzień
         android.content.SharedPreferences us = getSharedPreferences("ust", MODE_PRIVATE);
         if (!us.getBoolean("nadgNaprawa", false)) {
@@ -384,6 +385,16 @@ public class BleService extends Service {
         @Override
         public void onReceive(Context c, Intent i) {
             main.postDelayed(BleService.this::autoSleep, 3000);
+            main.postDelayed(() -> Sdk.applyRemind(BleService.this, BleService.this::log, false), 5000);
+        }
+    };
+
+    /** Procedura Samsunga przełączyła szybkie ładowanie bezprzewodowe → sprawdź „w pracy”. */
+    private final android.database.ContentObserver samsungObs = new android.database.ContentObserver(main) {
+        @Override
+        public void onChange(boolean self) {
+            log("Samsung: szybkie ładowanie bezprzewodowe = " + WorkMode.samsungFastWireless(BleService.this));
+            main.postDelayed(() -> Sdk.applyRemind(BleService.this, BleService.this::log, false), 1500);
         }
     };
 
@@ -488,6 +499,12 @@ public class BleService extends Service {
         try {
             registerReceiver(ringerReceiver, new IntentFilter(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION));
         } catch (Exception ignored) { }
+        for (String k : WorkMode.SAMSUNG_KEYS) {
+            try {
+                getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor(k), false, samsungObs);
+                getContentResolver().registerContentObserver(android.provider.Settings.Global.getUriFor(k), false, samsungObs);
+            } catch (Throwable ignored) { }
+        }
         try {
             IntentFilter sf = new IntentFilter(Intent.ACTION_USER_PRESENT);
             sf.addAction(Intent.ACTION_SCREEN_ON);
@@ -544,6 +561,7 @@ public class BleService extends Service {
         try { unregisterReceiver(phoneReceiver); } catch (Exception ignored) { }
         try { unregisterReceiver(ringerReceiver); } catch (Exception ignored) { }
         try { unregisterReceiver(screenReceiver); } catch (Exception ignored) { }
+        try { getContentResolver().unregisterContentObserver(samsungObs); } catch (Exception ignored) { }
         closeGatt();
         main.removeCallbacks(remindTick);
         if (statusReg) { try { Sdk.m().unregisterConnectStatusListener(mac, statusL); } catch (Throwable ignored) { } statusReg = false; }
@@ -1181,6 +1199,7 @@ public class BleService extends Service {
             }
             if (!linked()) return;
             sendVeepoo(new byte[]{(byte) 0xD8, 0});
+            if (sdkLink) { Sdk.applyRemind(BleService.this, BleService.this::log, false); }
             if (sdkLink) { autoSleep(); Weather.maybeSend(BleService.this, BleService.this::log, false); }
             sendVeepoo(new byte[]{(byte) 0xA0, 0});
             if (++pollCount % 3 == 0) sendVeepoo(new byte[]{(byte) 0xDF, 0});
