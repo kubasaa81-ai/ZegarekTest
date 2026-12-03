@@ -499,6 +499,16 @@ public class BleService extends Service {
         try {
             registerReceiver(ringerReceiver, new IntentFilter(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION));
         } catch (Exception ignored) { }
+        try {
+            BluetoothAdapter.getDefaultAdapter().getProfileProxy(this, new android.bluetooth.BluetoothProfile.ServiceListener() {
+                @Override public void onServiceConnected(int p, android.bluetooth.BluetoothProfile proxy) {
+                    headset = (android.bluetooth.BluetoothHeadset) proxy;
+                    main.post(BleService.this::updateHfp);
+                }
+                @Override public void onServiceDisconnected(int p) { headset = null; }
+            }, android.bluetooth.BluetoothProfile.HEADSET);
+            registerReceiver(hfpReceiver, new IntentFilter(android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED));
+        } catch (Throwable ignored) { }
         for (String k : WorkMode.SAMSUNG_KEYS) {
             try {
                 getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor(k), false, samsungObs);
@@ -561,6 +571,8 @@ public class BleService extends Service {
         try { unregisterReceiver(phoneReceiver); } catch (Exception ignored) { }
         try { unregisterReceiver(ringerReceiver); } catch (Exception ignored) { }
         try { unregisterReceiver(screenReceiver); } catch (Exception ignored) { }
+        try { unregisterReceiver(hfpReceiver); } catch (Exception ignored) { }
+        try { if (headset != null) BluetoothAdapter.getDefaultAdapter().closeProfileProxy(android.bluetooth.BluetoothProfile.HEADSET, headset); } catch (Throwable ignored) { }
         try { getContentResolver().unregisterContentObserver(samsungObs); } catch (Exception ignored) { }
         closeGatt();
         main.removeCallbacks(remindTick);
@@ -984,13 +996,102 @@ public class BleService extends Service {
 
     /** Połączenie przychodzące: ekran dzwonienia zegarka (biblioteka) albo napis. */
     private void callRing(String name, String num) {
-        // Zegarek sam pokazuje i dzwoni przy połączeniu (Bluetooth telefonu). Aplikacja może dodać napis jak SMS.
-        if (!getSharedPreferences("powiad", MODE_PRIVATE).getBoolean("napisPol", false)) {
-            log("Połączenie: " + name + " (zegarek obsługuje sam przez Bluetooth)");
+        // Zegarek sam pokazuje i dzwoni przy połączeniu (Bluetooth „do rozmów”). Gdy to łącze jest zerwane – napis jak SMS.
+        int hfp = hfpState();
+        boolean always = getSharedPreferences("powiad", MODE_PRIVATE).getBoolean("napisPol", false);
+        if (!always && hfp == 1) {
+            log("Połączenie: " + name + " (zegarek obsługuje sam przez Bluetooth do rozmów)");
             return;
         }
+        if (!always) log("Połączenie: " + name + " – zegarek NIE jest połączony do rozmów, wysyłam napis");
         sendMessage(0x01, "📞 Dzwoni: " + name, num == null || num.isEmpty() ? "Połączenie przychodzące" : num);
+        if (hfp == 0) reconnectHfp();
     }
+
+    // ---------------- Bluetooth „do rozmów” (HFP) zegarka ----------------
+    private android.bluetooth.BluetoothHeadset headset;
+    public static volatile String sHfp = "";   // opis do ekranu
+    private long hfpDownSince = 0, hfpNotified = 0;
+
+    private boolean isWatch(android.bluetooth.BluetoothDevice d) {
+        try {
+            String n = d.getName();
+            if (n != null && (n.toUpperCase().contains("JS300") || n.toUpperCase().contains("JA300"))) return true;
+            String a = d.getAddress();
+            String m = mac != null ? mac : getSharedPreferences("ust", MODE_PRIVATE).getString("adres", DEFAULT_ADDR);
+            return a != null && m != null && m.length() >= 14 && a.regionMatches(true, 0, m, 0, 14);
+        } catch (Throwable t) { return false; }
+    }
+
+    /** 1 = zegarek połączony do rozmów, 0 = nie, -1 = nie wiadomo. */
+    public int hfpState() {
+        try {
+            if (headset == null) return -1;
+            for (android.bluetooth.BluetoothDevice d : headset.getConnectedDevices()) if (isWatch(d)) return 1;
+            return 0;
+        } catch (Throwable t) { return -1; }
+    }
+
+    private android.bluetooth.BluetoothDevice watchClassic() {
+        try {
+            for (android.bluetooth.BluetoothDevice d : BluetoothAdapter.getDefaultAdapter().getBondedDevices())
+                if (isWatch(d) && d.getType() != android.bluetooth.BluetoothDevice.DEVICE_TYPE_LE) return d;
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /** Próba przywrócenia łącza do rozmów (działa, jeśli Android pozwoli). */
+    private void reconnectHfp() {
+        try {
+            android.bluetooth.BluetoothDevice d = watchClassic();
+            if (headset == null || d == null) return;
+            java.lang.reflect.Method mt = headset.getClass().getMethod("connect", android.bluetooth.BluetoothDevice.class);
+            Object r = mt.invoke(headset, d);
+            log("Próba połączenia zegarka do rozmów: " + r);
+        } catch (Throwable t) {
+            log("Android nie pozwala aplikacji połączyć zegarka do rozmów (" + t.getClass().getSimpleName() + ")");
+        }
+    }
+
+    private void updateHfp() {
+        int st = hfpState();
+        sHfp = st == 1 ? "✅ Zegarek połączony do rozmów" : st == 0 ? "⚠️ Zegarek NIE jest połączony do rozmów" : "";
+        if (st == 0 && linked()) {
+            if (hfpDownSince == 0) hfpDownSince = System.currentTimeMillis();
+            long down = System.currentTimeMillis() - hfpDownSince;
+            if (down > 2 * 60 * 1000L && System.currentTimeMillis() - hfpNotified > 3 * 3600 * 1000L) {
+                hfpNotified = System.currentTimeMillis();
+                reconnectHfp();
+                try {
+                    Intent bt = new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS);
+                    PendingIntent pi = PendingIntent.getActivity(this, 5, bt, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                    Notification n = new Notification.Builder(this, CH_ID)
+                            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                            .setContentTitle("Zegarek nie pokaże połączeń")
+                            .setContentText("Bluetooth „do rozmów” jest rozłączony. Dotknij i połącz JS300 (Połączenia).")
+                            .setContentIntent(pi).setAutoCancel(true).build();
+                    getSystemService(NotificationManager.class).notify(41, n);
+                } catch (Throwable ignored) { }
+            }
+        } else {
+            hfpDownSince = 0;
+            if (st == 1) try { getSystemService(NotificationManager.class).cancel(41); } catch (Throwable ignored) { }
+        }
+    }
+
+    private final BroadcastReceiver hfpReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            try {
+                android.bluetooth.BluetoothDevice d = i.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE);
+                if (d != null && !isWatch(d)) return;
+                int st = i.getIntExtra(android.bluetooth.BluetoothProfile.EXTRA_STATE, -1);
+                if (st == android.bluetooth.BluetoothProfile.STATE_CONNECTED) log("Bluetooth do rozmów: zegarek POŁĄCZONY");
+                else if (st == android.bluetooth.BluetoothProfile.STATE_DISCONNECTED) log("Bluetooth do rozmów: zegarek ROZŁĄCZONY");
+            } catch (Throwable ignored) { }
+            main.postDelayed(BleService.this::updateHfp, 500);
+        }
+    };
 
     private void rejectCall() {
         log("Zegarek: odrzuć połączenie");
@@ -1200,6 +1301,7 @@ public class BleService extends Service {
             if (!linked()) return;
             sendVeepoo(new byte[]{(byte) 0xD8, 0});
             if (sdkLink) { Sdk.applyRemind(BleService.this, BleService.this::log, false); }
+            updateHfp();
             if (sdkLink) { autoSleep(); Weather.maybeSend(BleService.this, BleService.this::log, false); }
             sendVeepoo(new byte[]{(byte) 0xA0, 0});
             if (++pollCount % 3 == 0) sendVeepoo(new byte[]{(byte) 0xDF, 0});

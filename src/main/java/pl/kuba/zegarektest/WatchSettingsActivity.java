@@ -254,6 +254,13 @@ public class WatchSettingsActivity extends Activity {
         LinearLayout rc = row(gS, "📞", "#16A34A", "Dodatkowy napis o połączeniu",
                 "Zegarek sam dzwoni przy połączeniu (Bluetooth telefonu). Włącz, jeśli chcesz też napis „📞 Dzwoni: …” jak przy SMS.");
         sw(rc, pw.getBoolean("napisPol", false), (c, on) -> pw.edit().putBoolean("napisPol", on).apply());
+        BleService bs0 = BleService.instance;
+        int hfp0 = bs0 == null ? -1 : bs0.hfpState();
+        LinearLayout rh = row(gS, "🎧", hfp0 == 0 ? "#DC2626" : "#16A34A", "Bluetooth do rozmów",
+                hfp0 == 1 ? "✅ Zegarek połączony – połączenia pokaże sam"
+                        : hfp0 == 0 ? "⚠️ Rozłączony – zegarek nie pokaże połączeń sam (aplikacja wyśle wtedy napis). Dotknij, by połączyć JS300 w Bluetooth."
+                        : "Nie udało się sprawdzić · dotknij, by otworzyć Bluetooth");
+        rh.setOnClickListener(v -> { try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); } catch (Exception ignored) { } });
         LinearLayout rr = row(gS, "📵", "#DC2626", "Odrzucanie z zegarka",
                 checkSelfPermission(android.Manifest.permission.ANSWER_PHONE_CALLS) == android.content.pm.PackageManager.PERMISSION_GRANTED
                         ? "✅ Zgoda udzielona – „odrzuć” na zegarku rozłącza" : "Dotknij, by pozwolić rozłączać połączenie z zegarka");
