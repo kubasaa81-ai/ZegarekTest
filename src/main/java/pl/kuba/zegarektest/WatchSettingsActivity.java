@@ -261,6 +261,12 @@ public class WatchSettingsActivity extends Activity {
                         : hfp0 == 0 ? "⚠️ Rozłączony – zegarek nie pokaże połączeń sam (aplikacja wyśle wtedy napis). Dotknij, by połączyć JS300 w Bluetooth."
                         : "Nie udało się sprawdzić · dotknij, by otworzyć Bluetooth");
         rh.setOnClickListener(v -> { try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); } catch (Exception ignored) { } });
+        if (hfp0 == 0 && !BleService.sBtKick.isEmpty())
+            ((TextView) rh.getTag()).append("\nOstatnia próba przywrócenia przez zegarek: " + BleService.sBtKick + " (powtarza co 5 min)");
+        SharedPreferences ub = getSharedPreferences("ust", MODE_PRIVATE);
+        LinearLayout rbn = row(gS, "🔔", "#64748B", "Powiadomienie, gdy się nie uda",
+                "Gdy zegarek przez 10 min nie wróci do rozmów, telefon pokaże powiadomienie. Domyślnie wyłączone.");
+        sw(rbn, ub.getBoolean("btPowiad", false), (c, on) -> ub.edit().putBoolean("btPowiad", on).apply());
         LinearLayout rr = row(gS, "📵", "#DC2626", "Odrzucanie z zegarka",
                 checkSelfPermission(android.Manifest.permission.ANSWER_PHONE_CALLS) == android.content.pm.PackageManager.PERMISSION_GRANTED
                         ? "✅ Zgoda udzielona – „odrzuć” na zegarku rozłącza" : "Dotknij, by pozwolić rozłączać połączenie z zegarka");

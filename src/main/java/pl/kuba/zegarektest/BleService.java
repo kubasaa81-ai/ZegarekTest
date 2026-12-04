@@ -1061,7 +1061,7 @@ public class BleService extends Service {
     private void kickWatchBt(boolean force) {
         if (!Sdk.ready || hfpState() == 1) return;
         long now = System.currentTimeMillis();
-        if (!force && now - lastKick < 10 * 60 * 1000L) return;
+        if (!force && now - lastKick < 5 * 60 * 1000L) return;
         if (now - lastKick < 60 * 1000L) return;
         lastKick = now;
         log("Przywracam Bluetooth do rozmów na zegarku…");
@@ -1104,8 +1104,11 @@ public class BleService extends Service {
                     @Override public void onDeviceBTDisconnected() { log("Łączenie do rozmów: rozłączono"); }
                 });
             } catch (Throwable t) { log("Łączenie do rozmów: " + t); }
-        }, 15000);
+        }, 12000);
+        sBtKick = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date());
     }
+
+    public static volatile String sBtKick = "";
 
     private void updateHfp() {
         int st = hfpState();
@@ -1114,7 +1117,9 @@ public class BleService extends Service {
         if (st == 0 && linked()) {
             if (hfpDownSince == 0) hfpDownSince = System.currentTimeMillis();
             long down = System.currentTimeMillis() - hfpDownSince;
-            if (down > 2 * 60 * 1000L && System.currentTimeMillis() - hfpNotified > 3 * 3600 * 1000L) {
+            // powiadomienie tylko, gdy ktoś je włączył – domyślnie zegarek po cichu próbuje się połączyć co 5 min
+            if (getSharedPreferences("ust", MODE_PRIVATE).getBoolean("btPowiad", false)
+                    && down > 10 * 60 * 1000L && System.currentTimeMillis() - hfpNotified > 3 * 3600 * 1000L) {
                 hfpNotified = System.currentTimeMillis();
                 reconnectHfp();
                 try {
