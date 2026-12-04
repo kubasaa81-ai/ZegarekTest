@@ -1099,11 +1099,14 @@ public class BleService extends Service {
                 }
             });
         } catch (Throwable t) { log("Odczyt BT zegarka: " + t); }
-        // włącz „Połączenia BT” na zegarku (szara ikona słuchawki → zielona) – zegarek sam łączy się z telefonem
+        // krótko wyłącz i włącz Bluetooth rozmów na zegarku – po tym zegarek sam łączy się z telefonem (sprawdzone w logu)
+        btCycle(1500);
+        // druga próba, gdy pierwsza nie wystarczy
         main.postDelayed(() -> {
-            if (!Sdk.ready || hfpState() == 1) return;
-            try { Sdk.m().setBTSwitchStatus(true, Sdk.wr); log("Zegarek: włączam Połączenia BT"); } catch (Throwable t) { log("BT wł.: " + t); }
-        }, 1500);
+            if (!Sdk.ready || hfpState() == 1 || otherCallDevice() != null) return;
+            log("Druga próba przywrócenia Bluetooth do rozmów");
+            btCycle(0);
+        }, 30000);
         // sprawdź, co zegarek ma teraz ustawione
         main.postDelayed(() -> {
             try {
@@ -1134,6 +1137,16 @@ public class BleService extends Service {
     }
 
     public static volatile String sBtKick = "";
+
+    private void btCycle(long delay) {
+        main.postDelayed(() -> {
+            if (!Sdk.ready || hfpState() == 1 || otherCallDevice() != null) return;
+            try { Sdk.m().setBTSwitchStatus(false, Sdk.wr); log("Zegarek: Połączenia BT – wyłączam na 3 s"); } catch (Throwable t) { log("BT wył.: " + t); }
+            main.postDelayed(() -> {
+                try { Sdk.m().setBTSwitchStatus(true, Sdk.wr); log("Zegarek: Połączenia BT – włączam"); } catch (Throwable t) { log("BT wł.: " + t); }
+            }, 3000);
+        }, delay);
+    }
 
     private void updateHfp() {
         int st = hfpState();

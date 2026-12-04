@@ -463,13 +463,15 @@ public class Sdk {
         boolean want = WorkMode.wantRemind(c);
         android.content.SharedPreferences s = WorkMode.sp(c);
         int last = s.getInt("rozlStan", -1);
+        if (last == -2) return; // zegarek tego nie obsługuje
         if (!force && last == (want ? 1 : 0)) return;
         try {
             m().readCustomSetting(wr, d -> {
                 try {
                     com.veepoo.protocol.model.enums.EFunctionStatus st = d.getDisconnectRemind();
                     if (st == null || st == com.veepoo.protocol.model.enums.EFunctionStatus.UNSUPPORT) {
-                        out.line("Zegarek nie ma wibracji przy rozłączeniu");
+                        if (s.getInt("rozlStan", -1) != -2) out.line("Zegarek nie pozwala sterować wibracją przy rozłączeniu (" + st + ")");
+                        s.edit().putInt("rozlStan", -2).apply();
                         return;
                     }
                     d.setDisconnectRemind(want ? com.veepoo.protocol.model.enums.EFunctionStatus.SUPPORT_OPEN
