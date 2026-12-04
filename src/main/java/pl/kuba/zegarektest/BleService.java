@@ -1091,10 +1091,8 @@ public class BleService extends Service {
                 public void onDeviceBTInfoReadSuccess(com.veepoo.protocol.model.datas.BTInfo b) {
                     main.post(() -> {
                         log("Zegarek BT: " + b);
-                        try {
-                            if (!b.isBTOpen() || !b.isAutoCon() || !b.isAudioOpen())
-                                Sdk.m().setBTStatus(true, true, true, b.isHavePairInfo(), Sdk.wr);
-                        } catch (Throwable t) { log("BT status: " + t); }
+                        // UWAGA: setBTStatus kasuje w zegarku dane parowania (log 04.12) → telefon pyta „Ponownie sparować?”.
+                        // Dlatego go nie używamy – wystarcza cykl wyłącz/włącz Połączeń BT.
                     });
                 }
             });
