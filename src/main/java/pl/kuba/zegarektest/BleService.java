@@ -1033,6 +1033,19 @@ public class BleService extends Service {
         } catch (Throwable t) { return -1; }
     }
 
+    /** Nazwa innego urządzenia do rozmów (np. CarBT), gdy telefon jest z nim połączony; null gdy brak. */
+    private String otherCallDevice() {
+        try {
+            if (headset == null) return null;
+            for (android.bluetooth.BluetoothDevice d : headset.getConnectedDevices()) {
+                if (isWatch(d)) continue;
+                String n = d.getName();
+                return n == null ? d.getAddress() : n;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
     private android.bluetooth.BluetoothDevice watchClassic() {
         try {
             for (android.bluetooth.BluetoothDevice d : BluetoothAdapter.getDefaultAdapter().getBondedDevices())
@@ -1060,6 +1073,8 @@ public class BleService extends Service {
     /** Każe ZEGARKOWI połączyć się z telefonem do rozmów (zegarek inicjuje – Android to przyjmuje). */
     private void kickWatchBt(boolean force) {
         if (!Sdk.ready || hfpState() == 1) return;
+        String car = otherCallDevice();
+        if (car != null) { log("Telefon połączony z „" + car + "” – nie ruszam Bluetooth zegarka"); return; }
         long now = System.currentTimeMillis();
         if (!force && now - lastKick < 5 * 60 * 1000L) return;
         if (now - lastKick < 60 * 1000L) return;
@@ -1084,14 +1099,24 @@ public class BleService extends Service {
                 }
             });
         } catch (Throwable t) { log("Odczyt BT zegarka: " + t); }
-        // wyłącz i włącz „Połączenia BT” na zegarku – po włączeniu zegarek sam łączy się z telefonem
+        // włącz „Połączenia BT” na zegarku (szara ikona słuchawki → zielona) – zegarek sam łączy się z telefonem
         main.postDelayed(() -> {
             if (!Sdk.ready || hfpState() == 1) return;
-            try { Sdk.m().setBTSwitchStatus(false, Sdk.wr); log("Zegarek: Połączenia BT – wyłączam na chwilę"); } catch (Throwable t) { log("BT wył.: " + t); }
-            main.postDelayed(() -> {
-                try { Sdk.m().setBTSwitchStatus(true, Sdk.wr); log("Zegarek: Połączenia BT – włączam"); } catch (Throwable t) { log("BT wł.: " + t); }
-            }, 3000);
-        }, 2000);
+            try { Sdk.m().setBTSwitchStatus(true, Sdk.wr); log("Zegarek: włączam Połączenia BT"); } catch (Throwable t) { log("BT wł.: " + t); }
+        }, 1500);
+        // sprawdź, co zegarek ma teraz ustawione
+        main.postDelayed(() -> {
+            try {
+                Sdk.m().readBTInfo(Sdk.wr, new com.veepoo.protocol.listener.data.IDeviceBTInfoListener() {
+                    @Override public void onDeviceBTFunctionNotSupport() { }
+                    @Override public void onDeviceBTInfoSettingSuccess(com.veepoo.protocol.model.datas.BTInfo b) { }
+                    @Override public void onDeviceBTInfoSettingFailed() { }
+                    @Override public void onDeviceBTInfoReadFailed() { }
+                    @Override public void onDeviceBTInfoReport(com.veepoo.protocol.model.datas.BTInfo b) { }
+                    @Override public void onDeviceBTInfoReadSuccess(com.veepoo.protocol.model.datas.BTInfo b) { log("Zegarek BT po włączeniu: " + b); }
+                });
+            } catch (Throwable ignored) { }
+        }, 5000);
         // jeśli zegarek sam się nie połączy – próba z telefonu przez bibliotekę
         main.postDelayed(() -> {
             if (!Sdk.ready || hfpState() == 1) { if (hfpState() == 1) log("✅ Zegarek znowu połączony do rozmów"); return; }
